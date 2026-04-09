@@ -1,7 +1,10 @@
 import type { NextConfig } from "next";
+import { resolve } from "path";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  turbopack: {
+    root: resolve("/Users/benmichals/ClaudeCodeTest/cloudpilot-weather"),
+  },
 };
 
 export default nextConfig;
