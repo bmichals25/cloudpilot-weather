@@ -1,0 +1,7 @@
+[build]
+  command = "npm run build"
+  publish = "out"
+
+[build.environment]
+  NEXT_PUBLIC_OPENWEATHER_KEY = "demo_key"
+  NODE_VERSION = "22"
