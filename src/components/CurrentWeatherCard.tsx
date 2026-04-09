@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Image from 'next/image';
 import { CurrentWeather } from '@/lib/api';
 
 interface CurrentWeatherCardProps {
@@ -23,10 +24,6 @@ function toC(f: number) {
   return ((f - 32) * 5) / 9;
 }
 
-function formatTime(unix: number) {
-  return new Date(unix * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-}
-
 export default function CurrentWeatherCard({ weather }: CurrentWeatherCardProps) {
   const [isCelsius, setIsCelsius] = useState(false);
 
@@ -44,10 +41,12 @@ export default function CurrentWeatherCard({ weather }: CurrentWeatherCardProps)
             <h2 className="text-3xl font-bold drop-shadow">{weather.city}</h2>
             <p className="text-white/80 text-sm mt-0.5">{weather.country}</p>
           </div>
-          <img
+          <Image
             src={`https://openweathermap.org/img/wn/${weather.icon}@2x.png`}
             alt={weather.description}
-            className="w-16 h-16 drop-shadow-lg"
+            width={64}
+            height={64}
+            className="drop-shadow-lg"
           />
         </div>
 

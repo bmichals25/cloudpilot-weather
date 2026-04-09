@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { searchCities, City } from '@/lib/api';
 
 interface SearchBarProps {
-  onCitySelect: (lat: number, lon: number, cityName: string) => void;
+  onCitySelect: (lat: number, lon: number) => void;
 }
 
 export default function SearchBar({ onCitySelect }: SearchBarProps) {
@@ -47,7 +47,7 @@ export default function SearchBar({ onCitySelect }: SearchBarProps) {
   }, []);
 
   function handleSelect(city: City) {
-    onCitySelect(city.lat, city.lon, city.name);
+    onCitySelect(city.lat, city.lon);
     setQuery('');
     setOpen(false);
     setResults([]);
@@ -61,6 +61,7 @@ export default function SearchBar({ onCitySelect }: SearchBarProps) {
         </svg>
         <input
           id="city-search"
+          role="combobox"
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}

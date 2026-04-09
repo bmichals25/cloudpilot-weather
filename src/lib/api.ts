@@ -1,5 +1,6 @@
 const API_KEY = process.env.NEXT_PUBLIC_OPENWEATHER_API_KEY || '';
 const BASE_URL = 'https://api.openweathermap.org';
+const TIMEOUT_MS = 10_000;
 
 export interface City {
   name: string;
@@ -32,61 +33,108 @@ export interface ForecastItem {
   description: string;
 }
 
+function fetchWithTimeout(url: string): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  return fetch(url, { signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+
+function checkApiKey() {
+  if (!API_KEY) {
+    throw new Error('No API key configured. Add NEXT_PUBLIC_OPENWEATHER_API_KEY to .env.local');
+  }
+}
+
 export async function searchCities(query: string): Promise<City[]> {
   if (!query.trim()) return [];
-  const res = await fetch(
-    `${BASE_URL}/geo/1.0/direct?q=${encodeURIComponent(query)}&limit=5&appid=${API_KEY}`
-  );
-  if (!res.ok) throw new Error('Failed to search cities');
-  return res.json();
+  checkApiKey();
+  try {
+    const res = await fetchWithTimeout(
+      `${BASE_URL}/geo/1.0/direct?q=${encodeURIComponent(query)}&limit=5&appid=${API_KEY}`
+    );
+    if (!res.ok) throw new Error('Failed to search cities');
+    const data = await res.json();
+    return Array.isArray(data) ? data : [];
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error('Search timed out. Please try again.');
+    }
+    throw err;
+  }
 }
 
 export async function getCurrentWeather(lat: number, lon: number): Promise<CurrentWeather> {
-  const res = await fetch(
-    `${BASE_URL}/data/2.5/weather?lat=${lat}&lon=${lon}&appid=${API_KEY}&units=imperial`
-  );
-  if (!res.ok) throw new Error('Failed to fetch weather');
-  const data = await res.json();
-  return {
-    city: data.name,
-    country: data.sys.country,
-    temp: data.main.temp,
-    feelsLike: data.main.feels_like,
-    description: data.weather[0].description,
-    icon: data.weather[0].icon,
-    humidity: data.main.humidity,
-    windSpeed: data.wind.speed,
-    pressure: data.main.pressure,
-    visibility: data.visibility,
-    sunrise: data.sys.sunrise,
-    sunset: data.sys.sunset,
-    condition: data.weather[0].main,
-  };
+  checkApiKey();
+  try {
+    const res = await fetchWithTimeout(
+      `${BASE_URL}/data/2.5/weather?lat=${lat}&lon=${lon}&appid=${API_KEY}&units=imperial`
+    );
+    if (!res.ok) {
+      if (res.status === 401) throw new Error('Invalid API key. Check your NEXT_PUBLIC_OPENWEATHER_API_KEY.');
+      throw new Error('Failed to fetch weather data');
+    }
+    const data = await res.json();
+    return {
+      city: data.name ?? 'Unknown',
+      country: data.sys?.country ?? '',
+      temp: data.main?.temp ?? 0,
+      feelsLike: data.main?.feels_like ?? 0,
+      description: data.weather?.[0]?.description ?? 'N/A',
+      icon: data.weather?.[0]?.icon ?? '01d',
+      humidity: data.main?.humidity ?? 0,
+      windSpeed: data.wind?.speed ?? 0,
+      pressure: data.main?.pressure ?? 0,
+      visibility: data.visibility ?? 0,
+      sunrise: data.sys?.sunrise ?? 0,
+      sunset: data.sys?.sunset ?? 0,
+      condition: data.weather?.[0]?.main ?? 'Clear',
+    };
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error('Request timed out. Please check your connection and try again.');
+    }
+    throw err;
+  }
 }
 
 export async function getForecast(lat: number, lon: number): Promise<ForecastItem[]> {
-  const res = await fetch(
-    `${BASE_URL}/data/2.5/forecast?lat=${lat}&lon=${lon}&appid=${API_KEY}&units=imperial`
-  );
-  if (!res.ok) throw new Error('Failed to fetch forecast');
-  const data = await res.json();
+  checkApiKey();
+  try {
+    const res = await fetchWithTimeout(
+      `${BASE_URL}/data/2.5/forecast?lat=${lat}&lon=${lon}&appid=${API_KEY}&units=imperial`
+    );
+    if (!res.ok) {
+      if (res.status === 401) throw new Error('Invalid API key. Check your NEXT_PUBLIC_OPENWEATHER_API_KEY.');
+      throw new Error('Failed to fetch forecast data');
+    }
+    const data = await res.json();
+    const list = Array.isArray(data.list) ? data.list : [];
 
-  // Group by date and extract daily highs/lows
-  const dailyMap: Record<string, { temps: number[]; icons: string[]; descriptions: string[] }> = {};
-  for (const item of data.list) {
-    const date = new Date(item.dt * 1000).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-    if (!dailyMap[date]) dailyMap[date] = { temps: [], icons: [], descriptions: [] };
-    dailyMap[date].temps.push(item.main.temp);
-    dailyMap[date].icons.push(item.weather[0].icon);
-    dailyMap[date].descriptions.push(item.weather[0].description);
+    // Group 3-hour intervals by calendar date, tracking the earliest timestamp per day
+    const dailyMap: Record<string, { dt: number; temps: number[]; icons: string[]; descriptions: string[] }> = {};
+    for (const item of list) {
+      if (!item?.dt || !item?.main || !item?.weather?.[0]) continue;
+      const dateKey = new Date(item.dt * 1000).toISOString().slice(0, 10);
+      if (!dailyMap[dateKey]) {
+        dailyMap[dateKey] = { dt: item.dt, temps: [], icons: [], descriptions: [] };
+      }
+      dailyMap[dateKey].temps.push(item.main.temp);
+      dailyMap[dateKey].icons.push(item.weather[0].icon ?? '01d');
+      dailyMap[dateKey].descriptions.push(item.weather[0].description ?? '');
+    }
+
+    return Object.values(dailyMap)
+      .slice(0, 5)
+      .map(({ dt, temps, icons, descriptions }) => ({
+        dt,
+        temp: { min: Math.min(...temps), max: Math.max(...temps) },
+        icon: icons[Math.floor(icons.length / 2)],
+        description: descriptions[Math.floor(descriptions.length / 2)],
+      }));
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error('Request timed out. Please check your connection and try again.');
+    }
+    throw err;
   }
-
-  return Object.entries(dailyMap)
-    .slice(0, 5)
-    .map(([date, { temps, icons, descriptions }]) => ({
-      dt: Date.parse(date),
-      temp: { min: Math.min(...temps), max: Math.max(...temps) },
-      icon: icons[Math.floor(icons.length / 2)],
-      description: descriptions[Math.floor(descriptions.length / 2)],
-    }));
 }

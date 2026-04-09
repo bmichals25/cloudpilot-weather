@@ -38,7 +38,7 @@ export default function Home() {
     }
   }
 
-  function handleCitySelect(lat: number, lon: number, _cityName: string) {
+  function handleCitySelect(lat: number, lon: number) {
     fetchWeather(lat, lon);
   }
 
